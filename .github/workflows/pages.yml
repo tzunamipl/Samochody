@@ -1,0 +1,61 @@
+name: Deploy GitHub Pages
+
+# Builds the private tzunamipl/Driver repo and publishes it from this repo's
+# GitHub Pages (https://tzunamipl.github.io/Samochody/).
+on:
+  push:
+    branches: [main]
+  # Manual deploy from the Actions tab; optionally pick a Driver branch/tag/SHA.
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Driver branch, tag or SHA to build
+        required: false
+        default: main
+  # Fired by Driver on push (POST /repos/tzunamipl/Samochody/dispatches,
+  # event_type "driver-updated"), so Driver changes redeploy automatically.
+  repository_dispatch:
+    types: [driver-updated]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: tzunamipl/Driver
+          ref: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
+          # Repository secret: fine-grained PAT with Contents: Read-only on tzunamipl/Driver.
+          token: ${{ secrets.DRIVER_REPO_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Swap Driver's GA ID for this site's; Driver still loads GA only after the player consents (src/lib/analytics.js).
+      - if: vars.GA_MEASUREMENT_ID != ''
+        run: |
+          sed -i -E "s/^(export const GA_MEASUREMENT_ID = )'[^']*'/\1'${{ vars.GA_MEASUREMENT_ID }}'/" src/config.js
+          grep -q "GA_MEASUREMENT_ID = '${{ vars.GA_MEASUREMENT_ID }}'" src/config.js
+      # --base overrides Driver's hardcoded '/Driver/' so assets resolve under /Samochody/.
+      - run: npm run build -- --base=/${{ github.event.repository.name }}/
+        env:
+          # Repository variable (Settings > Secrets and variables > Actions > Variables): the leaderboard worker's URL.
+          VITE_LEADERBOARD_URL: ${{ vars.LEADERBOARD_URL }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v4
