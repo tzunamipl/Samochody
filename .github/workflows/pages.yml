@@ -2,6 +2,8 @@ name: Deploy GitHub Pages
 
 # Builds the private tzunamipl/Driver repo and publishes it from this repo's
 # GitHub Pages (https://tzunamipl.github.io/Samochody/).
+# Run title shows which Driver ref is being deployed.
+run-name: Deploy Driver@${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
 on:
   push:
     branches: [main]
@@ -39,6 +41,7 @@ jobs:
           ref: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
           # Repository secret: fine-grained PAT with Contents: Read-only on tzunamipl/Driver.
           token: ${{ secrets.DRIVER_REPO_TOKEN }}
+      - run: echo "Built tzunamipl/Driver@${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }} ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -57,5 +60,9 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      # Pages is unavailable while this repo is private, so a failed deploy must not fail the run.
       - id: deployment
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - if: steps.deployment.outcome == 'failure'
+        run: echo "::warning::GitHub Pages deployment failed (is the repository private?)"
