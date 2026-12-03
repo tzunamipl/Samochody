@@ -32,7 +32,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.retry.outputs.page_url || steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -66,9 +66,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-      # Pages is unavailable while this repo is private, so a failed deploy must not fail the run.
+      # The artifact list API can lag a moment behind the upload ("No artifacts named github-pages were found"),
+      # so a failed first attempt is retried after a short wait; the retry fails the run if it fails too.
       - id: deployment
         uses: actions/deploy-pages@v4
         continue-on-error: true
       - if: steps.deployment.outcome == 'failure'
-        run: echo "::warning::GitHub Pages deployment failed (is the repository private?)"
+        run: sleep 20
+      - id: retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
