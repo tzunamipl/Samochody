@@ -41,7 +41,12 @@ jobs:
           ref: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
           # Repository secret: fine-grained PAT with Contents: Read-only on tzunamipl/Driver.
           token: ${{ secrets.DRIVER_REPO_TOKEN }}
-      - run: echo "Built tzunamipl/Driver@${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }} ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
+      # Driver's package.json version (bumped on every commit there): in the summary and the build step's name.
+      - id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Built tzunamipl/Driver@${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }} v$version ($(git rev-parse --short HEAD))" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -53,7 +58,8 @@ jobs:
           sed -i -E "s/^(export const GA_MEASUREMENT_ID = )'[^']*'/\1'${{ vars.GA_MEASUREMENT_ID }}'/" src/config.js
           grep -q "GA_MEASUREMENT_ID = '${{ vars.GA_MEASUREMENT_ID }}'" src/config.js
       # --base overrides Driver's hardcoded '/Driver/' so assets resolve under /Samochody/.
-      - run: npm run build -- --base=/${{ github.event.repository.name }}/
+      - name: Build v${{ steps.version.outputs.version }} (${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }})
+        run: npm run build -- --base=/${{ github.event.repository.name }}/
         env:
           # Repository variable (Settings > Secrets and variables > Actions > Variables): the leaderboard worker's URL.
           VITE_LEADERBOARD_URL: ${{ vars.LEADERBOARD_URL }}
